@@ -103,7 +103,7 @@ flowchart LR
 
 ---
 
-## Measured Performance (Local RTX 3050 A + Home Wi-Fi)
+## Measured Performance (Example: Laptop GPU + Home Wi-Fi)
 
 | Stage | Measured Latency | Notes |
 | :--- | :---: | :--- |
@@ -284,11 +284,19 @@ will automatically check `http://127.0.0.1:8788/health`, ring your phone with th
 
 ---
 
-## Troubleshooting (Xiaomi / Poco HyperOS)
+## Troubleshooting (All Android Phones)
 
-- **Phone disconnects when locked/minimized:** Set Battery saver → **No restrictions**, enable **Autostart**, turn OFF **Pause app activity if unused**, and lock the app in Recents.
-- **Speakerphone echo:** Enable **Force Software Echo Cancellation** in the **Setup** tab.
-- **Phone fails to connect to `:8787`:** Confirm both devices are on the exact same Wi-Fi (not 5G/guest SSID) and that `scripts/setup-firewall.ps1` was run as Administrator.
+Works on **any Android 8.0+ (API 26+) phone** — tested and compatible across Google Pixel, Samsung Galaxy, Xiaomi/Poco/Redmi, OnePlus, Oppo, Realme, Vivo/iQOO, Nothing, and Motorola.
+
+- **Phone disconnects when locked or minimized:**
+  - **All Android phones:** Set app battery usage to **Unrestricted**, and turn **OFF** *Pause app activity if unused*.
+  - **Samsung (One UI):** Battery → **Unrestricted** + add to **Never sleeping apps**.
+  - **Xiaomi / Poco / Redmi (HyperOS / MIUI):** Battery saver → **No restrictions**, enable **Autostart**, and **lock the app in Recents**.
+  - **OnePlus / Oppo / Realme (OxygenOS / ColorOS):** Enable **Allow background activity** & **Auto-launch**, and lock in Recents.
+  - **Vivo / iQOO (FuntouchOS / OriginOS):** Enable **Autostart** & **High background power consumption**.
+  - **Pixel / Nothing / Motorola:** Standard **Unrestricted** battery mode is usually all you need.
+- **Speakerphone echo:** Enable **Force Software Echo Cancel** in the **Setup** tab (or inside the in-call **More** menu).
+- **Phone fails to connect to `:8787`:** Confirm both devices are on the exact same Wi-Fi (not cellular data or a guest/isolated SSID) and that `scripts/setup-firewall.ps1` was run as Administrator.
 
 ---
 

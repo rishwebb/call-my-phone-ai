@@ -158,7 +158,7 @@ Invoke-RestMethod -Uri http://127.0.0.1:8788/cancel -Method Post -ContentType "a
 | PowerShell `Invoke-WebRequest` stalls on Kokoro `.onnx` | PS 5.1 progress-bar bug on large downloads | Always use `curl.exe -fL --retry 3` |
 | Global `python` is wrong version (e.g. 3.9) | Multiple Pythons installed | `audio-worker/setup.ps1` calls `py -3.11` explicitly (never touches global `PATH`) |
 | APK > 50 MB (fails Telegram Bot API upload) | Universal APK bundles all 4 ABIs | Build with `abiFilters += listOf("arm64-v8a")` signed release (`~24.5 MB`) |
-| Poco/Xiaomi HyperOS kills background listener | Aggressive OEM battery killer | Set Battery → **No restrictions**, **Autostart ON**, Pause unused app **OFF**, Lock in Recents |
+| Android OEM kills background listener (Samsung, Xiaomi/Poco, OnePlus, Oppo, Realme, Vivo) | Aggressive battery optimization | Set Battery → **Unrestricted / No restrictions**, enable **Autostart / Never sleeping apps**, turn **Pause unused app** OFF, and lock in Recents |
 | Notification bar shows a solid white square | `setSmallIcon()` given an opaque PNG | Use transparent monochrome vector drawable `res/drawable/ic_stat_call.xml` |
 | Speakerphone echo cuts AI off mid-sentence | Flaky OEM hardware AEC | Toggle **Force Software Echo Cancel** in Setup (or in-call **More** sheet) |
 
