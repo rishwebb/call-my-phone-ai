@@ -23,6 +23,10 @@ Direct peer-to-peer **WebRTC over your home Wi-Fi** — wideband audio, iOS-styl
 
 <div align="center">
 
+<img src="docs/assets/poster-call-smarter.png" alt="Call Smarter — Sleek Glass UI" width="100%" />
+
+<br /><br />
+
 | Incoming Call (Translucent Blur + Slide to Answer) | Active Call (Live AI Voice) |
 | :---: | :---: |
 | <img src="docs/assets/incoming-call.jpg" alt="Incoming Call UI — Jarvis calling with translucent blur and slide to answer" width="290" /> | <img src="docs/assets/active-call.jpg" alt="Active Call UI — Purple frosted screen with Audio, Mute, and End controls" width="290" /> |
@@ -228,6 +232,12 @@ npm run call -- --caller "Jarvis" --title "Build Complete" --summary "All tests 
 ---
 
 ## Using as an Agent Skill
+
+<div align="center">
+  <img src="docs/assets/poster-ai-agent.png" alt="Let AI Call for You — Agent Skill" width="100%" />
+</div>
+
+<br />
 
 Copy [`skill/ai-caller/`](skill/ai-caller/SKILL.md) into your agent's skills directory (e.g., Antigravity, Claude Code, Codex). Once loaded, any prompt like:
 
