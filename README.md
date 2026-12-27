@@ -1,6 +1,8 @@
 <div align="center">
 
-# Call My Phone AI
+<img src="docs/assets/banner.png" alt="Call My Phone AI Banner" width="100%" />
+
+<br /><br />
 
 **When your AI coding agent finishes a task, it actually calls your Android phone.**
 
@@ -12,6 +14,18 @@ Direct peer-to-peer **WebRTC over your home Wi-Fi** — wideband audio, iOS-styl
 [![Node.js](https://img.shields.io/badge/Node.js-24+-339933?logo=node.js&logoColor=white)](bridge/)
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](audio-worker/)
 [![WebRTC](https://img.shields.io/badge/WebRTC-LAN%20Direct-22d3ee)](bridge/src/webrtc/)
+
+</div>
+
+---
+
+## Screenshots
+
+<div align="center">
+
+| Incoming Call (Translucent Blur + Slide to Answer) | Active Call (Live AI Voice) |
+| :---: | :---: |
+| <img src="docs/assets/incoming-call.jpg" alt="Incoming Call UI — Jarvis calling with translucent blur and slide to answer" width="290" /> | <img src="docs/assets/active-call.jpg" alt="Active Call UI — Purple frosted screen with Audio, Mute, and End controls" width="290" /> |
 
 </div>
 
@@ -98,6 +112,7 @@ flowchart LR
 
 ```text
 call-my-phone-ai/
+├── docs/assets/             # Hero banner & cropped app screenshots
 ├── bridge/                  # Node.js 24 + TypeScript hub (WSS signaling, WebRTC, QR dashboard, CLI)
 │   └── src/
 │       ├── index.ts         # Entry point, TLS cert gen, QR display, crash guards
