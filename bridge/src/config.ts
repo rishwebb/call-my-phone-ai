@@ -9,7 +9,7 @@ export const DATA_DIR = path.join(REPO_ROOT, "data");
 
 dotenv.config({ path: path.join(REPO_ROOT, ".env") });
 
-export type VoiceProviderKind = "loopback" | "agy-hybrid";
+export type VoiceProviderKind = "loopback" | "agy-hybrid" | "openai-compat";
 
 export interface BridgeConfig {
   defaultCallerName: string;
@@ -22,6 +22,9 @@ export interface BridgeConfig {
   useTls: boolean;
   agyModel: string;
   agyBin: string;
+  llmBaseUrl: string;
+  llmApiKey: string;
+  llmModel: string;
   audioWorkerUrl: string;
   ringTimeoutSec: number;
   maxCallDurationSec: number;
@@ -62,7 +65,8 @@ function intEnv(name: string, fallback: number): number {
 
 export function loadConfig(): BridgeConfig {
   const rawVoice = (process.env.VOICE_PROVIDER ?? "loopback").trim();
-  const voiceProvider: VoiceProviderKind = rawVoice === "agy-hybrid" ? "agy-hybrid" : "loopback";
+  const voiceProvider: VoiceProviderKind =
+    rawVoice === "agy-hybrid" || rawVoice === "openai-compat" ? rawVoice : "loopback";
   const hostIp = (process.env.HOST_IP ?? "").trim() || detectLanIp();
 
   return {
@@ -76,6 +80,9 @@ export function loadConfig(): BridgeConfig {
     useTls: (process.env.USE_TLS ?? "true").toLowerCase() !== "false",
     agyModel: (process.env.AGY_MODEL ?? "Gemini Helium (Low)").trim(),
     agyBin: (process.env.AGY_BIN ?? "agy").trim(),
+    llmBaseUrl: (process.env.LLM_BASE_URL ?? "https://api.groq.com/openai/v1").trim().replace(/\/+$/, ""),
+    llmApiKey: (process.env.LLM_API_KEY ?? "").trim(),
+    llmModel: (process.env.LLM_MODEL ?? "llama-3.1-8b-instant").trim(),
     audioWorkerUrl: (process.env.AUDIO_WORKER_URL ?? "ws://127.0.0.1:8790").trim(),
     ringTimeoutSec: intEnv("RING_TIMEOUT_SEC", 45),
     maxCallDurationSec: intEnv("MAX_CALL_DURATION_SEC", 300),

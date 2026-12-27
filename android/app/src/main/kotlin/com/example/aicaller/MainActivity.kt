@@ -69,6 +69,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -79,6 +80,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -102,6 +104,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.aicaller.data.AppSettings
 import com.example.aicaller.data.PairingPayload
 import com.example.aicaller.data.protocolJson
@@ -157,18 +162,69 @@ class MainActivity : ComponentActivity() {
   }
 }
 
+private fun getMissingPermissions(ctx: Context): List<String> {
+  val missing = mutableListOf<String>()
+  if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+    missing += "Microphone (required to speak on calls)"
+  }
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+    ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+  ) {
+    missing += "Notifications (required to keep listener alive)"
+  }
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+    !ctx.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+  ) {
+    missing += "Full-Screen Call (required to wake lock screen)"
+  }
+  if (!Settings.canDrawOverlays(ctx)) {
+    missing += "Display Over Apps (required to pop call UI)"
+  }
+  if (!ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)) {
+    missing += "Battery Unrestricted (prevents OS from killing app)"
+  }
+  return missing
+}
+
 @Composable
 private fun MainScaffold(app: AiCallerApp) {
+  val ctx = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   var selectedTab by remember { mutableIntStateOf(0) }
   var showSplash by remember { mutableStateOf(true) }
+  var missingPermissions by remember { mutableStateOf(getMissingPermissions(ctx)) }
+  var showPermPopup by remember { mutableStateOf(false) }
+  var permDeniedWarning by remember { mutableStateOf(false) }
   val settings by app.settingsStore.settings.collectAsState(initial = AppSettings())
   val conn by CallSessionState.connection.collectAsState()
   val serverName by CallSessionState.connectedServer.collectAsState()
   val lastError by CallSessionState.lastError.collectAsState()
 
+  DisposableEffect(lifecycleOwner) {
+    val obs = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        val missing = getMissingPermissions(ctx)
+        missingPermissions = missing
+        if (missing.isNotEmpty()) {
+          showPermPopup = true
+        } else {
+          showPermPopup = false
+          permDeniedWarning = false
+        }
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(obs)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+  }
+
   LaunchedEffect(Unit) {
     delay(1100)
     showSplash = false
+    val missing = getMissingPermissions(ctx)
+    missingPermissions = missing
+    if (missing.isNotEmpty()) {
+      showPermPopup = true
+    }
   }
 
   Box(
@@ -205,7 +261,17 @@ private fun MainScaffold(app: AiCallerApp) {
         .padding(horizontal = 20.dp),
     ) {
       when (selectedTab) {
-        0 -> HomeTab(app, settings, conn, serverName, lastError, onGoPair = { selectedTab = 1 })
+        0 -> HomeTab(
+          app = app,
+          settings = settings,
+          conn = conn,
+          serverName = serverName,
+          lastError = lastError,
+          missingCount = missingPermissions.size,
+          showDeniedWarning = permDeniedWarning && missingPermissions.isNotEmpty(),
+          onGoPair = { selectedTab = 1 },
+          onGoSetup = { selectedTab = 2 },
+        )
         1 -> PairTab(app, settings)
         2 -> SetupTab(app, settings)
       }
@@ -220,6 +286,100 @@ private fun MainScaffold(app: AiCallerApp) {
         .navigationBarsPadding()
         .padding(bottom = 16.dp, start = 28.dp, end = 28.dp),
     )
+
+    // Crucial permission enforcement modal (re-appears every open/resume until granted)
+    AnimatedVisibility(
+      visible = !showSplash && showPermPopup && missingPermissions.isNotEmpty() && selectedTab != 2,
+      enter = fadeIn(),
+      exit = fadeOut(),
+      modifier = Modifier.fillMaxSize(),
+    ) {
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .background(Color.Black.copy(alpha = 0.62f))
+          .padding(horizontal = 22.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(30.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFA241650), Color(0xFC140C2E))))
+            .border(
+              1.dp,
+              Brush.linearGradient(listOf(GlassRimTop, GlassRimMid, GlassRimBottom)),
+              RoundedCornerShape(30.dp),
+            )
+            .padding(22.dp),
+          verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+              modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFFF453A).copy(alpha = 0.22f)),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color(0xFFFF6961), modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column {
+              Text("Permissions Required", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+              Text("${missingPermissions.size} crucial permission(s) missing", color = TextSoft, fontSize = 12.sp)
+            }
+          }
+
+          Text(
+            "For incoming AI calls to ring over your screen and carry live voice, please allow:",
+            color = TextSoft,
+            fontSize = 13.sp,
+          )
+
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(16.dp))
+              .background(Color.Black.copy(alpha = 0.24f))
+              .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            missingPermissions.forEach { item ->
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(item, color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp)
+              }
+            }
+          }
+
+          Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+              onClick = {
+                showPermPopup = false
+                permDeniedWarning = true
+              },
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier.weight(1f).height(48.dp),
+            ) {
+              Text("Deny", color = Color(0xFFFF8A80), fontWeight = FontWeight.SemiBold)
+            }
+            Button(
+              onClick = {
+                showPermPopup = false
+                selectedTab = 2
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF2B1958)),
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier.weight(1.3f).height(48.dp),
+            ) {
+              Text("Open Setup", fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+      }
+    }
 
     // Smooth Liquid Glass Splash Screen using logo.png
     AnimatedVisibility(
@@ -425,7 +585,10 @@ private fun HomeTab(
   conn: ConnectionStatus,
   serverName: String,
   lastError: String?,
+  missingCount: Int,
+  showDeniedWarning: Boolean,
   onGoPair: () -> Unit,
+  onGoSetup: () -> Unit,
 ) {
   val ctx = LocalContext.current
   val scope = rememberCoroutineScope()
@@ -489,6 +652,36 @@ private fun HomeTab(
           contentScale = ContentScale.Crop,
           modifier = Modifier.fillMaxSize(),
         )
+      }
+    }
+
+    // Red warning banner if user denied crucial permissions (or any remain missing)
+    if (showDeniedWarning || missingCount > 0) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(20.dp))
+          .background(Color(0xFFDC2626).copy(alpha = 0.28f))
+          .border(1.dp, Color(0xFFFF6961).copy(alpha = 0.65f), RoundedCornerShape(20.dp))
+          .clickable { onGoSetup() }
+          .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color(0xFFFF8A80), modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = if (showDeniedWarning) "Permission Request Denied" else "$missingCount Permission(s) Missing",
+            color = Color(0xFFFFCDD2),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+          )
+          Text(
+            text = "Incoming calls or voice may not work. Tap to fix in Setup.",
+            color = Color.White.copy(alpha = 0.85f),
+            fontSize = 11.sp,
+          )
+        }
       }
     }
 

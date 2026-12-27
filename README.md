@@ -76,7 +76,8 @@ flowchart LR
 
     subgraph Voice["Pluggable Voice Brain"]
         LB["loopback mode ($0 echo test)"]
-        AGY["agy-hybrid (Default)<br/>Warm Antigravity CLI + Audio Worker"]
+        AGY["agy-hybrid (Antigravity CLI)"]
+        OAI["openai-compat (OpenAI / Groq / Gemini / Ollama)"]
     end
 
     subgraph Worker["Local Audio Worker — Python 3.11 (audio-worker/)"]
@@ -201,7 +202,29 @@ npm run call -- --caller "Jarvis" --title "Build Complete" --summary "All tests 
 
 ---
 
-## Enabling AI Voice (`agy-hybrid`)
+## Enabling AI Voice (Choose Your Brain)
+
+Pick whichever AI backend fits your setup — **zero Android app rebuilds needed**:
+
+### Option A — Fast Cloud API (`openai-compat`: Groq, OpenAI, or Gemini)
+Set in `.env` (uses the local Whisper + Kokoro audio worker for ears & voice):
+```env
+VOICE_PROVIDER=openai-compat
+LLM_BASE_URL=https://api.groq.com/openai/v1
+LLM_API_KEY=your_api_key_here
+LLM_MODEL=llama-3.1-8b-instant
+```
+*(Also works with `https://api.openai.com/v1` or `https://generativelanguage.googleapis.com/v1beta/openai`.)*
+
+### Option B — 100% Offline Local LLM (Ollama, \$0 forever)
+```env
+VOICE_PROVIDER=openai-compat
+LLM_BASE_URL=http://127.0.0.1:11434/v1
+LLM_API_KEY=ollama
+LLM_MODEL=qwen2.5:3b
+```
+
+### Option C — Antigravity CLI (`agy-hybrid`)
 
 1. **Install & sign in to Antigravity CLI:**
    ```powershell

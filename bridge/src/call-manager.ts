@@ -11,6 +11,7 @@ import {
 } from "./protocol.js";
 import { AgyHybridVoiceProvider } from "./voice/agy-hybrid.js";
 import { LoopbackVoiceProvider } from "./voice/loopback-provider.js";
+import { OpenAiCompatVoiceProvider } from "./voice/openai-compat.js";
 import type { VoiceProvider } from "./voice/provider.js";
 import { BridgeWebRtcPeer } from "./webrtc/peer.js";
 
@@ -346,6 +347,14 @@ export class CallManager {
       return new AgyHybridVoiceProvider({
         agyBin: this.config.agyBin,
         agyModel: this.config.agyModel,
+        audioWorkerUrl: this.config.audioWorkerUrl,
+      });
+    }
+    if (this.config.voiceProvider === "openai-compat") {
+      return new OpenAiCompatVoiceProvider({
+        baseUrl: this.config.llmBaseUrl,
+        apiKey: this.config.llmApiKey,
+        model: this.config.llmModel,
         audioWorkerUrl: this.config.audioWorkerUrl,
       });
     }
