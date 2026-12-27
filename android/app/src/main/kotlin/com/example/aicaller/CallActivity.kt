@@ -24,6 +24,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -114,7 +115,7 @@ class CallActivity : ComponentActivity() {
       runCatching {
         window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
         window.attributes = window.attributes.apply {
-          blurBehindRadius = 90
+          blurBehindRadius = 160
         }
       }
     }
@@ -191,9 +192,9 @@ private fun IosIncomingCallScreen(
       .background(
         Brush.verticalGradient(
           colors = listOf(
-            Color(0xB83D4A52),
-            Color(0xC2323D45),
-            Color(0xD0212930),
+            Color(0xD4334049),
+            Color(0xDC263038),
+            Color(0xE8161D24),
           ),
         ),
       )
@@ -353,15 +354,25 @@ private fun IosActiveCallScreen(
 
       // Center ring OR live transcript card when Captions button is active
       if (showCaptions) {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 200.dp, max = 300.dp)
-            .clip(RoundedCornerShape(28.dp))
-            .background(Color.Black.copy(alpha = 0.25f))
-            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(28.dp))
-            .padding(18.dp),
-        ) {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = 200.dp, max = 300.dp)
+              .clip(RoundedCornerShape(28.dp))
+              .background(
+                Brush.verticalGradient(
+                  listOf(Color(0xF01E1342), Color(0xF2150D30)),
+                ),
+              )
+              .border(
+                1.dp,
+                Brush.linearGradient(
+                  listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.22f)),
+                ),
+                RoundedCornerShape(28.dp),
+              )
+              .padding(18.dp),
+          ) {
           Column(
             modifier = Modifier
               .fillMaxWidth()
@@ -554,16 +565,36 @@ private fun IosActiveCallScreen(
             row.forEach { key ->
               Box(
                 modifier = Modifier
-                  .size(62.dp)
+                  .size(66.dp)
                   .clip(CircleShape)
-                  .background(Color.White.copy(alpha = 0.16f))
-                  .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
-                  .clickable {
+                  .background(
+                    Brush.verticalGradient(
+                      listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.12f)),
+                    ),
+                  )
+                  .border(
+                    1.dp,
+                    Brush.linearGradient(
+                      listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.10f)),
+                    ),
+                    CircleShape,
+                  )
+                  .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                  ) {
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                   },
                 contentAlignment = Alignment.Center,
               ) {
-                Text(key, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+                Text(
+                  text = key,
+                  color = Color.White,
+                  fontSize = 26.sp,
+                  lineHeight = 26.sp,
+                  fontWeight = FontWeight.Medium,
+                  textAlign = TextAlign.Center,
+                )
               }
             }
           }
@@ -582,11 +613,21 @@ private fun FrostedOverlayCard(
   Column(
     modifier = Modifier
       .fillMaxWidth()
-      .padding(bottom = 12.dp)
-      .clip(RoundedCornerShape(28.dp))
-      .background(Color(0xEB22144A))
-      .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(28.dp))
-      .padding(20.dp),
+      .padding(bottom = 10.dp)
+      .clip(RoundedCornerShape(30.dp))
+      .background(
+        Brush.verticalGradient(
+          listOf(Color(0xF8241650), Color(0xFA140C2E)),
+        ),
+      )
+      .border(
+        1.dp,
+        Brush.linearGradient(
+          listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.24f)),
+        ),
+        RoundedCornerShape(30.dp),
+      )
+      .padding(22.dp),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -594,11 +635,22 @@ private fun FrostedOverlayCard(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-      IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
-        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+      Box(
+        modifier = Modifier
+          .size(34.dp)
+          .clip(CircleShape)
+          .background(Color.White.copy(alpha = 0.14f))
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = onClose,
+          ),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(18.dp))
       }
     }
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(12.dp))
     content()
   }
 }
@@ -611,13 +663,25 @@ private fun SmallGlassAction(
 ) {
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
-    modifier = Modifier.clickable(onClick = onClick),
+    modifier = Modifier
+      .clip(RoundedCornerShape(16.dp))
+      .clickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = null,
+        onClick = onClick,
+      )
+      .padding(6.dp),
   ) {
     Box(
       modifier = Modifier
-        .size(48.dp)
+        .size(50.dp)
         .clip(CircleShape)
-        .background(Color.White.copy(alpha = 0.22f)),
+        .background(
+          Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.14f)),
+          ),
+        )
+        .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape),
       contentAlignment = Alignment.Center,
     ) {
       Icon(
@@ -645,11 +709,6 @@ private fun PurpleGridButton(
   customBg: Color? = null,
   onClick: () -> Unit,
 ) {
-  val bg = when {
-    customBg != null -> customBg
-    active -> Color.White
-    else -> Color.White.copy(alpha = 0.16f)
-  }
   val iconTint = when {
     customBg != null -> Color.White
     active -> Color(0xFF4C2C96)
@@ -657,16 +716,30 @@ private fun PurpleGridButton(
   }
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
-    modifier = Modifier.clickable(onClick = onClick),
+    modifier = Modifier.clickable(
+      interactionSource = remember { MutableInteractionSource() },
+      indication = null,
+      onClick = onClick,
+    ),
   ) {
     Box(
       modifier = Modifier
         .size(72.dp)
         .clip(CircleShape)
-        .background(bg)
+        .background(
+          when {
+            customBg != null -> Brush.verticalGradient(listOf(Color(0xFFFF3B4B), Color(0xFFE01E2E)))
+            active -> Brush.verticalGradient(listOf(Color.White, Color(0xFFEDE9FE)))
+            else -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.10f)))
+          },
+        )
         .then(
           if (customBg == null && !active) {
-            Modifier.border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+            Modifier.border(
+              1.dp,
+              Brush.linearGradient(listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.12f))),
+              CircleShape,
+            )
           } else {
             Modifier
           },

@@ -19,9 +19,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,14 +32,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -98,9 +104,13 @@ import com.journeyapps.barcodescanner.ScanOptions
 import java.io.File
 import kotlinx.coroutines.launch
 
-private val GlassFill = Color.White.copy(alpha = 0.11f)
-private val GlassBorder = Color.White.copy(alpha = 0.20f)
-private val GlassPillFill = Color(0xCC1E1242)
+private val GlassFillTop = Color.White.copy(alpha = 0.17f)
+private val GlassFillBottom = Color.White.copy(alpha = 0.06f)
+private val GlassRimTop = Color.White.copy(alpha = 0.40f)
+private val GlassRimMid = Color.White.copy(alpha = 0.09f)
+private val GlassRimBottom = Color.White.copy(alpha = 0.22f)
+private val GlassPillTop = Color(0xF2241550)
+private val GlassPillBottom = Color(0xF5130B2C)
 private val AccentGreen = Color(0xFF34C759)
 private val AccentPurple = Color(0xFF9E7BFF)
 private val AccentCyan = Color(0xFF67E8F9)
@@ -211,47 +221,98 @@ private fun FloatingPillNavBar(
     Triple(2, "Setup", Icons.Rounded.Tune),
   )
 
-  Row(
+  var prevTab by remember { mutableIntStateOf(selectedTab) }
+  val movingRight = selectedTab >= prevTab
+
+  // Liquid Glass trailing animation: leading edge snaps faster, trailing edge glides behind!
+  BoxWithConstraints(
     modifier = modifier
       .fillMaxWidth()
-      .height(66.dp)
-      .shadow(elevation = 24.dp, shape = RoundedCornerShape(999.dp), clip = false)
+      .height(68.dp)
+      .shadow(elevation = 28.dp, shape = RoundedCornerShape(999.dp), clip = false)
       .clip(RoundedCornerShape(999.dp))
-      .background(GlassPillFill)
-      .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(999.dp))
+      .background(Brush.verticalGradient(listOf(GlassPillTop, GlassPillBottom)))
+      .border(
+        1.dp,
+        Brush.linearGradient(listOf(GlassRimTop, GlassRimMid, GlassRimBottom)),
+        RoundedCornerShape(999.dp),
+      )
       .padding(horizontal = 8.dp, vertical = 7.dp),
-    horizontalArrangement = Arrangement.SpaceBetween,
-    verticalAlignment = Alignment.CenterVertically,
   ) {
-    items.forEach { (index, label, icon) ->
-      val selected = selectedTab == index
-      val bg by animateColorAsState(
-        targetValue = if (selected) Color.White else Color.Transparent,
-        animationSpec = tween(220),
-        label = "pillBg",
-      )
-      val fg by animateColorAsState(
-        targetValue = if (selected) Color(0xFF2B1958) else Color.White.copy(alpha = 0.78f),
-        animationSpec = tween(220),
-        label = "pillFg",
-      )
-      Row(
-        modifier = Modifier
-          .weight(1f)
-          .height(50.dp)
-          .clip(RoundedCornerShape(999.dp))
-          .background(bg)
-          .clickable(
-            indication = null,
-            interactionSource = remember { MutableInteractionSource() },
-          ) { onSelect(index) },
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(21.dp))
-        if (selected) {
-          Spacer(Modifier.width(7.dp))
-          Text(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    val tabWidth = maxWidth / items.size
+    val targetLeft = tabWidth * selectedTab
+    val targetRight = targetLeft + tabWidth
+
+    val animLeft by animateDpAsState(
+      targetValue = targetLeft,
+      animationSpec = spring(
+        dampingRatio = 0.78f,
+        stiffness = if (movingRight) Spring.StiffnessLow else Spring.StiffnessMedium,
+      ),
+      label = "liquidLeft",
+    )
+    val animRight by animateDpAsState(
+      targetValue = targetRight,
+      animationSpec = spring(
+        dampingRatio = 0.78f,
+        stiffness = if (movingRight) Spring.StiffnessMedium else Spring.StiffnessLow,
+      ),
+      label = "liquidRight",
+    )
+
+    val pillWidth = (animRight - animLeft).coerceAtLeast(tabWidth * 0.8f)
+
+    // Elastic sliding liquid-glass white pill indicator
+    Box(
+      modifier = Modifier
+        .offset(x = animLeft)
+        .width(pillWidth)
+        .fillMaxHeight()
+        .clip(RoundedCornerShape(999.dp))
+        .background(
+          Brush.verticalGradient(
+            listOf(Color.White, Color(0xFFEDE9FE)),
+          ),
+        )
+        .border(
+          1.dp,
+          Color.White.copy(alpha = 0.85f),
+          RoundedCornerShape(999.dp),
+        ),
+    )
+
+    // Foreground tab buttons
+    Row(
+      modifier = Modifier.fillMaxSize(),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      items.forEach { (index, label, icon) ->
+        val selected = selectedTab == index
+        val fg by animateColorAsState(
+          targetValue = if (selected) Color(0xFF2B1958) else Color.White.copy(alpha = 0.76f),
+          animationSpec = tween(220),
+          label = "pillFg",
+        )
+        Row(
+          modifier = Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(
+              indication = null,
+              interactionSource = remember { MutableInteractionSource() },
+            ) {
+              prevTab = selectedTab
+              onSelect(index)
+            },
+          horizontalArrangement = Arrangement.Center,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(21.dp))
+          if (selected) {
+            Spacer(Modifier.width(6.dp))
+            Text(label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+          }
         }
       }
     }
@@ -267,8 +328,12 @@ private fun GlassCard(
     modifier = modifier
       .fillMaxWidth()
       .clip(RoundedCornerShape(26.dp))
-      .background(GlassFill)
-      .border(1.dp, GlassBorder, RoundedCornerShape(26.dp))
+      .background(Brush.verticalGradient(listOf(GlassFillTop, GlassFillBottom)))
+      .border(
+        1.dp,
+        Brush.linearGradient(listOf(GlassRimTop, GlassRimMid, GlassRimBottom)),
+        RoundedCornerShape(26.dp),
+      )
       .padding(18.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
     content = content,
@@ -336,8 +401,8 @@ private fun HomeTab(
         modifier = Modifier
           .size(44.dp)
           .clip(CircleShape)
-          .background(GlassFill)
-          .border(1.dp, GlassBorder, CircleShape),
+          .background(Brush.verticalGradient(listOf(GlassFillTop, GlassFillBottom)))
+          .border(1.dp, Brush.linearGradient(listOf(GlassRimTop, GlassRimMid)), CircleShape),
         contentAlignment = Alignment.Center,
       ) {
         Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
