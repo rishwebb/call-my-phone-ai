@@ -16,6 +16,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -26,6 +27,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,6 +79,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -90,7 +95,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -102,6 +109,7 @@ import com.example.aicaller.service.ListenerService
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import java.io.File
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val GlassFillTop = Color.White.copy(alpha = 0.17f)
@@ -152,10 +160,16 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MainScaffold(app: AiCallerApp) {
   var selectedTab by remember { mutableIntStateOf(0) }
+  var showSplash by remember { mutableStateOf(true) }
   val settings by app.settingsStore.settings.collectAsState(initial = AppSettings())
   val conn by CallSessionState.connection.collectAsState()
   val serverName by CallSessionState.connectedServer.collectAsState()
   val lastError by CallSessionState.lastError.collectAsState()
+
+  LaunchedEffect(Unit) {
+    delay(1100)
+    showSplash = false
+  }
 
   Box(
     modifier = Modifier
@@ -206,6 +220,70 @@ private fun MainScaffold(app: AiCallerApp) {
         .navigationBarsPadding()
         .padding(bottom = 16.dp, start = 28.dp, end = 28.dp),
     )
+
+    // Smooth Liquid Glass Splash Screen using logo.png
+    AnimatedVisibility(
+      visible = showSplash,
+      enter = fadeIn(),
+      exit = fadeOut(tween(420)),
+      modifier = Modifier.fillMaxSize(),
+    ) {
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .background(
+            Brush.verticalGradient(
+              colors = listOf(
+                Color(0xFF6347A6),
+                Color(0xFF2B1958),
+                Color(0xFF100926),
+              ),
+            ),
+          ),
+        contentAlignment = Alignment.Center,
+      ) {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+          Box(
+            modifier = Modifier
+              .size(148.dp)
+              .shadow(30.dp, RoundedCornerShape(36.dp), clip = false)
+              .clip(RoundedCornerShape(36.dp))
+              .background(Color.White)
+              .border(
+                2.dp,
+                Brush.linearGradient(listOf(Color.White.copy(alpha = 0.9f), Color.White.copy(alpha = 0.25f))),
+                RoundedCornerShape(36.dp),
+              ),
+            contentAlignment = Alignment.Center,
+          ) {
+            Image(
+              painter = painterResource(id = R.drawable.app_logo),
+              contentDescription = "Call My Phone AI",
+              contentScale = ContentScale.Crop,
+              modifier = Modifier.fillMaxSize(),
+            )
+          }
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+              text = "Call My Phone AI",
+              color = Color.White,
+              fontSize = 26.sp,
+              fontWeight = FontWeight.Bold,
+              letterSpacing = (-0.5).sp,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+              text = "Direct Wi-Fi Voice Caller",
+              color = TextSoft,
+              fontSize = 13.sp,
+            )
+          }
+        }
+      }
+    }
   }
 }
 
@@ -399,13 +477,18 @@ private fun HomeTab(
       }
       Box(
         modifier = Modifier
-          .size(44.dp)
-          .clip(CircleShape)
-          .background(Brush.verticalGradient(listOf(GlassFillTop, GlassFillBottom)))
-          .border(1.dp, Brush.linearGradient(listOf(GlassRimTop, GlassRimMid)), CircleShape),
+          .size(46.dp)
+          .clip(RoundedCornerShape(14.dp))
+          .background(Color.White)
+          .border(1.dp, Brush.linearGradient(listOf(GlassRimTop, GlassRimMid)), RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center,
       ) {
-        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Image(
+          painter = painterResource(id = R.drawable.app_logo),
+          contentDescription = "App Logo",
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize(),
+        )
       }
     }
 

@@ -4,6 +4,10 @@
 
 <br /><br />
 
+<img src="docs/assets/logo.png" alt="Call My Phone AI Logo" width="76" />
+
+### Call My Phone AI
+
 **When your AI coding agent finishes a task, it actually calls your Android phone.**
 
 Zero phone numbers. Zero Twilio billing. Zero cloud audio relays.  
