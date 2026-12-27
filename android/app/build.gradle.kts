@@ -14,19 +14,23 @@ android {
     versionCode = 9
     versionName = "1.0.1"
     ndk {
-      // Modern phones (Poco X8 Pro Max) are arm64-v8a — cuts APK size dramatically
+      // Most modern Android phones are arm64-v8a — cuts APK size dramatically
       abiFilters += listOf("arm64-v8a")
     }
   }
 
+  val hasReleaseSigning =
+    rootProject.file("local.keystore").exists() &&
+      !System.getenv("AICALLER_STORE_PASS").isNullOrBlank() &&
+      !System.getenv("AICALLER_KEY_PASS").isNullOrBlank()
+
   signingConfigs {
-    create("release") {
-      val ks = rootProject.file("local.keystore")
-      if (ks.exists()) {
-        storeFile = ks
-        storePassword = System.getenv("AICALLER_STORE_PASS") ?: "aicaller123"
+    if (hasReleaseSigning) {
+      create("release") {
+        storeFile = rootProject.file("local.keystore")
+        storePassword = System.getenv("AICALLER_STORE_PASS")
         keyAlias = System.getenv("AICALLER_KEY_ALIAS") ?: "aicaller"
-        keyPassword = System.getenv("AICALLER_KEY_PASS") ?: "aicaller123"
+        keyPassword = System.getenv("AICALLER_KEY_PASS")
       }
     }
   }
@@ -34,7 +38,9 @@ android {
   buildTypes {
     release {
       isMinifyEnabled = false
-      signingConfig = signingConfigs.getByName("release")
+      if (hasReleaseSigning) {
+        signingConfig = signingConfigs.getByName("release")
+      }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }
