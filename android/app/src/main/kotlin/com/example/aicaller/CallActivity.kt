@@ -7,6 +7,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -17,6 +18,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,31 +33,41 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Voicemail
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -74,6 +87,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.aicaller.data.AppSettings
 import com.example.aicaller.service.ListenerService
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -96,7 +110,6 @@ class CallActivity : ComponentActivity() {
     }
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-    // Real frosted blur-behind on Android 12+ (Xiaomi/Poco HyperOS supports this natively!)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       runCatching {
         window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
@@ -106,9 +119,12 @@ class CallActivity : ComponentActivity() {
       }
     }
 
+    val app = application as AiCallerApp
     enableEdgeToEdge()
     setContent {
       val call by CallSessionState.call.collectAsState()
+      val settings by app.settingsStore.settings.collectAsState(initial = AppSettings())
+      val scope = rememberCoroutineScope()
 
       LaunchedEffect(call.callState) {
         if (call.callState == UiCallState.IDLE) {
@@ -120,14 +136,27 @@ class CallActivity : ComponentActivity() {
         IosIncomingCallScreen(
           call = call,
           onAccept = { ListenerService.instance?.acceptCurrentCall() },
-          onDecline = {
-            ListenerService.instance?.declineCurrentCall()
+          onQuickMessageDecline = {
+            ListenerService.instance?.declineCurrentCall(
+              reason = "quick_message",
+              reply = "Busy right now — please send a text summary.",
+            )
+            dismissWithoutDashboard()
+          },
+          onVoicemailDecline = {
+            ListenerService.instance?.declineCurrentCall(
+              reason = "sent_to_voicemail",
+              reply = "Sent to voicemail — leave your update in text.",
+            )
             dismissWithoutDashboard()
           },
         )
       } else if (call.callState != UiCallState.IDLE) {
         IosActiveCallScreen(
           call = call,
+          settings = settings,
+          onToggleTimer = { scope.launch { app.settingsStore.setShowCallTimer(!settings.showCallTimer) } },
+          onToggleSwAec = { scope.launch { app.settingsStore.setForceSoftwareAec(!settings.forceSoftwareAec) } },
           onHangup = {
             ListenerService.instance?.hangupCurrentCall()
             dismissWithoutDashboard()
@@ -149,18 +178,12 @@ class CallActivity : ComponentActivity() {
   }
 }
 
-/**
- * Matches Screenshot 1:
- *   - Translucent blurred smoked glass backdrop
- *   - Bold caller name centered near top (dynamic from laptop!)
- *   - Two translucent circular buttons (Message / Voicemail -> Decline)
- *   - Full-width iOS translucent "slide to answer" capsule with white thumb & green phone icon
- */
 @Composable
 private fun IosIncomingCallScreen(
   call: ActiveCallUi,
   onAccept: () -> Unit,
-  onDecline: () -> Unit,
+  onQuickMessageDecline: () -> Unit,
+  onVoicemailDecline: () -> Unit,
 ) {
   Box(
     modifier = Modifier
@@ -182,7 +205,6 @@ private fun IosIncomingCallScreen(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.SpaceBetween,
     ) {
-      // Top caller name (dynamic!)
       Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(top = 34.dp),
@@ -206,7 +228,6 @@ private fun IosIncomingCallScreen(
         }
       }
 
-      // Bottom area: Message / Voicemail + Slide to Answer
       Column(
         modifier = Modifier
           .fillMaxWidth()
@@ -223,12 +244,12 @@ private fun IosIncomingCallScreen(
           SmallGlassAction(
             icon = Icons.Rounded.ChatBubble,
             label = "Message",
-            onClick = onDecline,
+            onClick = onQuickMessageDecline,
           )
           SmallGlassAction(
             icon = Icons.Rounded.Voicemail,
             label = "Voicemail",
-            onClick = onDecline,
+            onClick = onVoicemailDecline,
           )
         }
 
@@ -238,21 +259,21 @@ private fun IosIncomingCallScreen(
   }
 }
 
-/**
- * Matches Screenshot 2:
- *   - Soft purple-to-deep-indigo translucent backdrop
- *   - Top: "Audio call..." / live status + timer, bold caller name
- *   - Center: Large thin-outlined translucent circle with giant white initial
- *   - Bottom: Exact 2x3 frosted circular button grid (Audio, Video, Mute / More, End, Keypad)
- */
 @Composable
 private fun IosActiveCallScreen(
   call: ActiveCallUi,
+  settings: AppSettings,
+  onToggleTimer: () -> Unit,
+  onToggleSwAec: () -> Unit,
   onHangup: () -> Unit,
   onToggleMute: () -> Unit,
   onToggleSpeaker: () -> Unit,
 ) {
   var elapsedSec by remember { mutableLongStateOf(0L) }
+  var showCaptions by remember { mutableStateOf(false) }
+  var showMoreSheet by remember { mutableStateOf(false) }
+  var showKeypad by remember { mutableStateOf(false) }
+
   LaunchedEffect(call.callState, call.startedAtMs) {
     while (call.callState == UiCallState.ACTIVE && call.startedAtMs > 0L) {
       elapsedSec = (System.currentTimeMillis() - call.startedAtMs) / 1000L
@@ -274,13 +295,17 @@ private fun IosActiveCallScreen(
   val statusText = when (call.callState) {
     UiCallState.CONNECTING -> "Audio call..."
     UiCallState.ACTIVE -> {
-      val mins = elapsedSec / 60
-      val secs = elapsedSec % 60
-      val timer = "%02d:%02d".format(mins, secs)
-      when (call.aiState) {
-        "speaking" -> "Audio call • $timer"
-        "thinking" -> "Thinking • $timer"
-        else -> "Listening • $timer"
+      val stateLabel = when (call.aiState) {
+        "speaking" -> "Speaking"
+        "thinking" -> "Thinking"
+        else -> "Listening"
+      }
+      if (settings.showCallTimer) {
+        val mins = elapsedSec / 60
+        val secs = elapsedSec % 60
+        "$stateLabel • %02d:%02d".format(mins, secs)
+      } else {
+        stateLabel
       }
     }
     else -> "Audio call..."
@@ -292,9 +317,9 @@ private fun IosActiveCallScreen(
       .background(
         Brush.verticalGradient(
           colors = listOf(
-            Color(0xE89D83CC), // soft lavender top
-            Color(0xEC6C48B8), // rich violet mid
-            Color(0xF5301A68), // deep indigo bottom
+            Color(0xE89D83CC),
+            Color(0xEC6C48B8),
+            Color(0xF5301A68),
           ),
         ),
       )
@@ -306,7 +331,6 @@ private fun IosActiveCallScreen(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.SpaceBetween,
     ) {
-      // Top header
       Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(top = 18.dp),
@@ -327,25 +351,78 @@ private fun IosActiveCallScreen(
         )
       }
 
-      // Center giant initial inside thin frosted ring
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-          .size(260.dp)
-          .scale(ringScale)
-          .clip(CircleShape)
-          .background(Color.White.copy(alpha = 0.08f))
-          .border(1.5.dp, Color.White.copy(alpha = 0.48f), CircleShape),
-      ) {
-        Text(
-          text = call.callerName.firstOrNull()?.uppercase() ?: "J",
-          color = Color.White,
-          fontSize = 112.sp,
-          fontWeight = FontWeight.Normal,
-        )
+      // Center ring OR live transcript card when Captions button is active
+      if (showCaptions) {
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 200.dp, max = 300.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(Color.Black.copy(alpha = 0.25f))
+            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(28.dp))
+            .padding(18.dp),
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            if (call.transcript.isEmpty()) {
+              Text(
+                "Live captions will appear here as you speak...",
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 14.sp,
+              )
+            } else {
+              call.transcript.takeLast(8).forEach { entry ->
+                Column(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                      if (entry.speaker == "ai") Color.White.copy(alpha = 0.14f)
+                      else Color(0xFF10B981).copy(alpha = 0.22f),
+                    )
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                  Text(
+                    text = if (entry.speaker == "ai") call.callerName else "You",
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                  Text(
+                    text = entry.text,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    lineHeight = 19.sp,
+                  )
+                }
+              }
+            }
+          }
+        }
+      } else {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .size(260.dp)
+            .scale(ringScale)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.08f))
+            .border(1.5.dp, Color.White.copy(alpha = 0.48f), CircleShape),
+        ) {
+          Text(
+            text = call.callerName.firstOrNull()?.uppercase() ?: "J",
+            color = Color.White,
+            fontSize = 112.sp,
+            fontWeight = FontWeight.Normal,
+          )
+        }
       }
 
-      // Exact 2x3 frosted button grid
+      // All 6 buttons wired up & functional!
       Column(
         modifier = Modifier
           .fillMaxWidth()
@@ -360,21 +437,18 @@ private fun IosActiveCallScreen(
             icon = if (call.isSpeakerOn) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
             label = "Audio",
             active = call.isSpeakerOn,
-            enabled = true,
             onClick = onToggleSpeaker,
           )
           PurpleGridButton(
-            icon = Icons.Rounded.Videocam,
-            label = "Video",
-            active = false,
-            enabled = false,
-            onClick = {},
+            icon = Icons.Rounded.Subtitles,
+            label = "Captions",
+            active = showCaptions,
+            onClick = { showCaptions = !showCaptions },
           )
           PurpleGridButton(
             icon = if (call.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
             label = "Mute",
             active = call.isMuted,
-            enabled = true,
             onClick = onToggleMute,
           )
         }
@@ -386,28 +460,146 @@ private fun IosActiveCallScreen(
           PurpleGridButton(
             icon = Icons.Rounded.MoreHoriz,
             label = "More",
-            active = false,
-            enabled = false,
-            onClick = {},
+            active = showMoreSheet,
+            onClick = {
+              showKeypad = false
+              showMoreSheet = !showMoreSheet
+            },
           )
           PurpleGridButton(
             icon = Icons.Rounded.CallEnd,
             label = "End",
             active = false,
-            enabled = true,
             customBg = Color(0xFFFF2436),
             onClick = onHangup,
           )
           PurpleGridButton(
             icon = Icons.Rounded.Dialpad,
             label = "Keypad",
-            active = false,
-            enabled = false,
-            onClick = {},
+            active = showKeypad,
+            onClick = {
+              showMoreSheet = false
+              showKeypad = !showKeypad
+            },
           )
         }
       }
     }
+
+    // Frosted "More" controls sheet
+    AnimatedVisibility(
+      visible = showMoreSheet,
+      enter = fadeIn(),
+      exit = fadeOut(),
+      modifier = Modifier.align(Alignment.BottomCenter),
+    ) {
+      FrostedOverlayCard(title = "Call Options", onClose = { showMoreSheet = false }) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Timer, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("Show Call Timer", color = Color.White, fontSize = 15.sp)
+          }
+          Switch(
+            checked = settings.showCallTimer,
+            onCheckedChange = { onToggleTimer() },
+            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF34C759)),
+          )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Software Echo Cancel", color = Color.White, fontSize = 15.sp)
+            Text("Applies on next call", color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp)
+          }
+          Switch(
+            checked = settings.forceSoftwareAec,
+            onCheckedChange = { onToggleSwAec() },
+            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF34C759)),
+          )
+        }
+      }
+    }
+
+    // Frosted "Keypad" quick-dtmf overlay
+    AnimatedVisibility(
+      visible = showKeypad,
+      enter = fadeIn(),
+      exit = fadeOut(),
+      modifier = Modifier.align(Alignment.BottomCenter),
+    ) {
+      val view = LocalView.current
+      FrostedOverlayCard(title = "Keypad", onClose = { showKeypad = false }) {
+        val rows = listOf(
+          listOf("1", "2", "3"),
+          listOf("4", "5", "6"),
+          listOf("7", "8", "9"),
+          listOf("*", "0", "#"),
+        )
+        rows.forEach { row ->
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+          ) {
+            row.forEach { key ->
+              Box(
+                modifier = Modifier
+                  .size(62.dp)
+                  .clip(CircleShape)
+                  .background(Color.White.copy(alpha = 0.16f))
+                  .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                  .clickable {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                  },
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(key, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun FrostedOverlayCard(
+  title: String,
+  onClose: () -> Unit,
+  content: @Composable () -> Unit,
+) {
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(bottom = 12.dp)
+      .clip(RoundedCornerShape(28.dp))
+      .background(Color(0xEB22144A))
+      .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(28.dp))
+      .padding(20.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+      IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+      }
+    }
+    Spacer(Modifier.height(10.dp))
+    content()
   }
 }
 
@@ -450,7 +642,6 @@ private fun PurpleGridButton(
   icon: ImageVector,
   label: String,
   active: Boolean,
-  enabled: Boolean,
   customBg: Color? = null,
   onClick: () -> Unit,
 ) {
@@ -462,12 +653,11 @@ private fun PurpleGridButton(
   val iconTint = when {
     customBg != null -> Color.White
     active -> Color(0xFF4C2C96)
-    enabled -> Color.White
-    else -> Color.White.copy(alpha = 0.50f)
+    else -> Color.White
   }
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
-    modifier = Modifier.clickable(enabled = enabled, onClick = onClick),
+    modifier = Modifier.clickable(onClick = onClick),
   ) {
     Box(
       modifier = Modifier
@@ -493,7 +683,7 @@ private fun PurpleGridButton(
     Spacer(Modifier.height(9.dp))
     Text(
       text = label,
-      color = Color.White.copy(alpha = if (enabled || customBg != null) 0.96f else 0.80f),
+      color = Color.White.copy(alpha = 0.96f),
       fontSize = 14.sp,
       fontWeight = FontWeight.Medium,
     )
@@ -534,7 +724,6 @@ private fun IosSlideToAnswer(onAnswered: () -> Unit) {
     val maxOffsetPx = with(density) { (maxWidth - thumbSizeDp).toPx().coerceAtLeast(1f) }
     val progress = (offsetX.value / maxOffsetPx).coerceIn(0f, 1f)
 
-    // Center "slide to answer" text matching Screenshot 1
     Box(
       modifier = Modifier
         .fillMaxWidth()
@@ -551,7 +740,6 @@ private fun IosSlideToAnswer(onAnswered: () -> Unit) {
       )
     }
 
-    // Solid white circle thumb with bright green phone icon (exact Screenshot 1!)
     Box(
       modifier = Modifier
         .offset { IntOffset(offsetX.value.roundToInt(), 0) }

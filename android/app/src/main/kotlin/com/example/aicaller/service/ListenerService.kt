@@ -323,12 +323,19 @@ class ListenerService : Service() {
     signaling?.send(makeEnvelope("call.accept", current.callId))
   }
 
-  fun declineCurrentCall() {
+  fun declineCurrentCall(reason: String = "user_declined", reply: String? = null) {
     val current = CallSessionState.call.value
     if (current.callState == UiCallState.IDLE) return
     if (!current.isTestRing) {
       signaling?.send(
-        makeEnvelope("call.decline", current.callId, buildJsonObject { put("reason", "user_declined") }),
+        makeEnvelope(
+          "call.decline",
+          current.callId,
+          buildJsonObject {
+            put("reason", reason)
+            if (!reply.isNullOrBlank()) put("reply", reply)
+          },
+        ),
       )
     }
     endLocalCall(sendToServer = false)

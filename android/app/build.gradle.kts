@@ -11,8 +11,8 @@ android {
     applicationId = "com.example.aicaller"
     minSdk = 26
     targetSdk = 35
-    versionCode = 3
-    versionName = "0.3.0"
+    versionCode = 4
+    versionName = "0.4.0"
     ndk {
       // Modern phones (Poco X8 Pro Max) are arm64-v8a — cuts APK size dramatically
       abiFilters += listOf("arm64-v8a")
