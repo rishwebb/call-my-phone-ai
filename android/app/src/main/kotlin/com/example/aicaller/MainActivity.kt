@@ -227,6 +227,16 @@ private fun MainScaffold(app: AiCallerApp) {
     }
   }
 
+  // Always keep permission state fresh when switching tabs (no stale Home banner!)
+  LaunchedEffect(selectedTab) {
+    val missing = getMissingPermissions(ctx)
+    missingPermissions = missing
+    if (missing.isEmpty()) {
+      showPermPopup = false
+      permDeniedWarning = false
+    }
+  }
+
   Box(
     modifier = Modifier
       .fillMaxSize()
@@ -273,7 +283,18 @@ private fun MainScaffold(app: AiCallerApp) {
           onGoSetup = { selectedTab = 2 },
         )
         1 -> PairTab(app, settings)
-        2 -> SetupTab(app, settings)
+        2 -> SetupTab(
+          app = app,
+          settings = settings,
+          onPermissionsChanged = {
+            val missing = getMissingPermissions(ctx)
+            missingPermissions = missing
+            if (missing.isEmpty()) {
+              showPermPopup = false
+              permDeniedWarning = false
+            }
+          },
+        )
       }
     }
 
@@ -910,13 +931,31 @@ private fun PairTab(app: AiCallerApp, settings: AppSettings) {
 }
 
 @Composable
-private fun SetupTab(app: AiCallerApp, settings: AppSettings) {
+private fun SetupTab(
+  app: AiCallerApp,
+  settings: AppSettings,
+  onPermissionsChanged: () -> Unit,
+) {
   val ctx = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val scope = rememberCoroutineScope()
   var refreshTick by remember { mutableIntStateOf(0) }
 
+  // Auto-refresh checkmarks immediately when returning from Android Settings
+  DisposableEffect(lifecycleOwner) {
+    val obs = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        refreshTick++
+        onPermissionsChanged()
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(obs)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+  }
+
   val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
     refreshTick++
+    onPermissionsChanged()
   }
   val ringtoneLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
     if (uri != null) {
@@ -1016,7 +1055,10 @@ private fun SetupTab(app: AiCallerApp, settings: AppSettings) {
           color = AccentCyan,
           fontSize = 13.sp,
           fontWeight = FontWeight.Medium,
-          modifier = Modifier.clickable { refreshTick++ },
+          modifier = Modifier.clickable {
+            refreshTick++
+            onPermissionsChanged()
+          },
         )
       }
 
