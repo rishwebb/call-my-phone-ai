@@ -393,7 +393,7 @@ class ListenerService : Service() {
     )
 
     val notification = NotificationCompat.Builder(this, AiCallerApp.CHANNEL_INCOMING_CALL)
-      .setSmallIcon(R.mipmap.ic_launcher)
+      .setSmallIcon(R.drawable.ic_stat_call)
       .setContentTitle(callerName)
       .setContentText(title)
       .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -423,7 +423,7 @@ class ListenerService : Service() {
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
     return NotificationCompat.Builder(this, AiCallerApp.CHANNEL_LISTENER)
-      .setSmallIcon(R.mipmap.ic_launcher)
+      .setSmallIcon(R.drawable.ic_stat_call)
       .setContentTitle("AI Caller")
       .setContentText(text)
       .setOngoing(true)

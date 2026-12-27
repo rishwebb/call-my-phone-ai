@@ -29,7 +29,7 @@ class ActiveCallService : Service() {
     )
 
     val notif = NotificationCompat.Builder(this, AiCallerApp.CHANNEL_ACTIVE_CALL)
-      .setSmallIcon(R.mipmap.ic_launcher)
+      .setSmallIcon(R.drawable.ic_stat_call)
       .setContentTitle(callerName)
       .setContentText("AI Call in progress")
       .setOngoing(true)
