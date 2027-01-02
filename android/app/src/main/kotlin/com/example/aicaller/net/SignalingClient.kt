@@ -2,6 +2,7 @@ package com.example.aicaller.net
 
 import android.annotation.SuppressLint
 import android.os.Build
+import android.util.Log
 import com.example.aicaller.data.WireEnvelope
 import com.example.aicaller.data.authHelloJson
 import com.example.aicaller.data.protocolJson
@@ -23,15 +24,33 @@ class SignalingClient(
   private val onDisconnected: (code: Int, reason: String) -> Unit,
   private val onMessage: (WireEnvelope) -> Unit,
 ) {
+  companion object {
+    private const val TAG = "SignalingClient"
+    private const val MAX_MALFORMED_LOGS_PER_MIN = 5
+  }
+
   private var client: OkHttpClient? = null
   private var socket: WebSocket? = null
+  private var malformedLogWindowStartMs = 0L
+  private var malformedLogCount = 0
 
-  fun connect(wsUrl: String, token: String, certPinSha256: String?) {
+  fun connect(
+    wsUrl: String,
+    token: String,
+    certPinSha256: String?,
+    allowCleartext: Boolean = false,
+  ) {
     disconnect()
+    val trimmedUrl = wsUrl.trim()
+    if (!allowCleartext && !trimmedUrl.startsWith("wss://", ignoreCase = true)) {
+      Log.w(TAG, "Refusing non-TLS signaling URL")
+      onDisconnected(-1, "insecure_ws_rejected")
+      return
+    }
     val okClient = buildClient(certPinSha256)
     client = okClient
 
-    val request = Request.Builder().url(wsUrl).build()
+    val request = Request.Builder().url(trimmedUrl).build()
     socket = okClient.newWebSocket(
       request,
       object : WebSocketListener() {
@@ -46,6 +65,7 @@ class SignalingClient(
           if (webSocket !== socket) return
           runCatching { protocolJson.decodeFromString(WireEnvelope.serializer(), text) }
             .onSuccess { onMessage(it) }
+            .onFailure { err -> logMalformedEnvelope(err, text) }
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -59,6 +79,19 @@ class SignalingClient(
         }
       },
     )
+  }
+
+  private fun logMalformedEnvelope(err: Throwable, raw: String) {
+    val now = System.currentTimeMillis()
+    if (now - malformedLogWindowStartMs > 60_000L) {
+      malformedLogWindowStartMs = now
+      malformedLogCount = 0
+    }
+    malformedLogCount += 1
+    if (malformedLogCount <= MAX_MALFORMED_LOGS_PER_MIN) {
+      val preview = raw.take(80).replace("\n", " ").replace("\r", " ")
+      Log.w(TAG, "Dropped malformed envelope (${err.javaClass.simpleName}): len=${raw.length} preview=$preview")
+    }
   }
 
   fun send(json: String): Boolean = socket?.send(json) ?: false

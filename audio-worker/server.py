@@ -110,7 +110,30 @@ TTS_ENGINE = None
 TTS_SAMPLE_RATE = 24000
 
 
+MAX_TTS_QUEUE = 12
+MAX_CONCURRENT_STT = 2
+WORKER_AUTH_TOKEN = os.environ.get("AUDIO_WORKER_TOKEN", "").strip()
+STT_SEM = asyncio.Semaphore(MAX_CONCURRENT_STT)
+
+
 async def handle_client(ws):
+    # Defend against Cross-Site WebSocket Hijacking (CSWSH) from browser tabs
+    req_headers = getattr(getattr(ws, "request", None), "headers", None) or getattr(ws, "request_headers", {})
+    origin = req_headers.get("Origin") if hasattr(req_headers, "get") else None
+    if origin:
+        print(f"[audio-worker] Rejected browser Origin header: {origin}")
+        await ws.close(code=1008, reason="browser_origin_forbidden")
+        return
+
+    if WORKER_AUTH_TOKEN:
+        auth_header = req_headers.get("Authorization", "") if hasattr(req_headers, "get") else ""
+        expected = f"Bearer {WORKER_AUTH_TOKEN}"
+        import hmac
+        if not hmac.compare_digest(auth_header, expected):
+            print("[audio-worker] Rejected unauthorized connection")
+            await ws.close(code=1008, reason="unauthorized")
+            return
+
     print("[audio-worker] Bridge connected")
     await ws.send(json.dumps({"type": "tts_config", "sampleRate": TTS_SAMPLE_RATE, "engine": TTS_KIND, "voice": DEFAULT_KOKORO_VOICE}))
 
@@ -122,7 +145,7 @@ async def handle_client(ws):
     total_samples = 0
     peak_rms = 0.0
     cancel_tts = threading.Event()
-    tts_queue: "queue.Queue[Optional[str]]" = queue.Queue()
+    tts_queue: "queue.Queue[Optional[str]]" = queue.Queue(maxsize=MAX_TTS_QUEUE)
     is_tts_playing = False
     stop_flag = False
 
@@ -205,7 +228,8 @@ async def handle_client(ws):
                 return " ".join(s.text.strip() for s in segments).strip()
 
         try:
-            text = await loop.run_in_executor(None, run_stt)
+            async with STT_SEM:
+                text = await loop.run_in_executor(None, run_stt)
         except Exception as exc:
             print(f"[audio-worker] STT fatal error: {exc}")
             return
@@ -264,7 +288,10 @@ async def handle_client(ws):
                 if mtype == "speak":
                     text = str(data.get("text", "")).strip()
                     if text:
-                        tts_queue.put(text)
+                        try:
+                            tts_queue.put_nowait(text)
+                        except queue.Full:
+                            print("[audio-worker] TTS queue full; dropping utterance")
                 elif mtype == "cancel_tts":
                     cancel_tts.set()
                     while not tts_queue.empty():
@@ -289,8 +316,8 @@ async def main():
     WHISPER = load_whisper()
     TTS_KIND, TTS_ENGINE, TTS_SAMPLE_RATE = load_tts()
     port = int(os.environ.get("AUDIO_WORKER_PORT", "8790"))
-    print(f"[audio-worker] Ready on ws://127.0.0.1:{port} (tts={TTS_KIND} @ {TTS_SAMPLE_RATE}Hz)")
-    async with websockets.serve(handle_client, "127.0.0.1", port, max_size=4 * 1024 * 1024):
+    print(f"[audio-worker] Ready on ws://127.0.0.1:{port} (tts={TTS_KIND} @ {TTS_SAMPLE_RATE}Hz, auth={'on' if WORKER_AUTH_TOKEN else 'off'})")
+    async with websockets.serve(handle_client, "127.0.0.1", port, max_size=512 * 1024):
         await asyncio.Future()
 
 

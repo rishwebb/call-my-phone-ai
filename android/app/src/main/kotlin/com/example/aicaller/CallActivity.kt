@@ -210,6 +210,22 @@ private fun IosIncomingCallScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(top = 34.dp),
       ) {
+        Box(
+          modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color.White.copy(alpha = 0.16f))
+            .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        ) {
+          Text(
+            text = "AI CALL",
+            color = Color.White.copy(alpha = 0.92f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.4.sp,
+          )
+        }
+        Spacer(Modifier.height(14.dp))
         Text(
           text = call.callerName,
           color = Color.White,

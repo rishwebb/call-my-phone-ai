@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import http from "node:http";
 import QRCode from "qrcode";
 import type { AuthState } from "./auth.js";
@@ -7,10 +8,43 @@ import type { BridgeConfig } from "./config.js";
 import { TriggerCallRequestSchema } from "./protocol.js";
 import type { SignalingServer } from "./signaling-ws.js";
 
+const MAX_BODY_BYTES = 64 * 1024; // 64 KB hard cap against memory exhaustion DoS
+
+export function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function isAllowedHostHeader(hostHeader: string | undefined, port: number): boolean {
+  if (!hostHeader) return false;
+  const h = hostHeader.trim().toLowerCase();
+  return h === `127.0.0.1:${port}` || h === `localhost:${port}` || h === `[::1]:${port}`;
+}
+
+function isAllowedOrigin(originHeader: string | undefined, port: number): boolean {
+  // Missing Origin is normal for local CLI, PowerShell, curl, and agent hooks.
+  if (!originHeader) return true;
+  const o = originHeader.trim().toLowerCase();
+  return o === `http://127.0.0.1:${port}` || o === `http://localhost:${port}` || o === `http://[::1]:${port}`;
+}
+
+function setSecurityHeaders(res: http.ServerResponse): void {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+}
+
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
+  setSecurityHeaders(res);
   const payload = JSON.stringify(body, null, 2);
   res.writeHead(status, {
-    "Content-Type": "application/json",
+    "Content-Type": "application/json; charset=utf-8",
     "Content-Length": Buffer.byteLength(payload),
   });
   res.end(payload);
@@ -18,20 +52,47 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
 
 async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
+  let totalBytes = 0;
+
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes += buf.byteLength;
+    if (totalBytes > MAX_BODY_BYTES) {
+      const err = new Error("payload_too_large") as Error & { statusCode?: number };
+      err.statusCode = 413;
+      throw err;
+    }
+    chunks.push(buf);
   }
+
   const raw = Buffer.concat(chunks).toString("utf8").trim();
-  return raw ? JSON.parse(raw) : {};
+  if (!raw) return {};
+  return JSON.parse(raw);
 }
 
-function buildDashboardHtml(qrSvg: string, pairingJson: string, config: BridgeConfig): string {
-  const escapedJson = pairingJson.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function hasJsonContentType(req: http.IncomingMessage): boolean {
+  const ct = (req.headers["content-type"] ?? "").toLowerCase();
+  return ct.startsWith("application/json");
+}
+
+function isCrossSiteFetch(req: http.IncomingMessage): boolean {
+  const site = (req.headers["sec-fetch-site"] ?? "").toLowerCase();
+  return site === "cross-site";
+}
+
+function buildDashboardHtml(qrSvg: string, pairingJson: string, config: BridgeConfig, csrfToken: string): string {
+  const safePairing = escapeHtml(pairingJson);
+  const safeProvider = escapeHtml(config.voiceProvider);
+  const safeHostIp = escapeHtml(config.hostIp);
+  const safeCaller = escapeHtml(config.defaultCallerName);
+  const safeCsrf = escapeHtml(csrfToken);
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="csrf-token" content="${safeCsrf}" />
   <title>AI Caller — Control Panel</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -76,7 +137,6 @@ function buildDashboardHtml(qrSvg: string, pairingJson: string, config: BridgeCo
     }
     button:active { transform: scale(0.98); }
     .btn-primary { background: #10b981; color: #04100b; flex: 1; }
-    .btn-cyan { background: #22d3ee; color: #041318; }
     .btn-danger { background: #ef4444; color: #fff; }
     .btn-ghost { background: rgba(255,255,255,0.08); color: #e2e8f0; }
     pre {
@@ -95,7 +155,7 @@ function buildDashboardHtml(qrSvg: string, pairingJson: string, config: BridgeCo
     <header>
       <div>
         <h1>AI Caller</h1>
-        <div class="muted">Local Dashboard • ${config.voiceProvider} • ${config.hostIp}:${config.signalingPort}</div>
+        <div class="muted">Local Dashboard • ${safeProvider} • ${safeHostIp}:${config.signalingPort}</div>
       </div>
       <div class="pill"><span id="dot" class="dot"></span><span id="statusText">Checking...</span></div>
     </header>
@@ -104,18 +164,18 @@ function buildDashboardHtml(qrSvg: string, pairingJson: string, config: BridgeCo
       <div class="card">
         <h2>Scan to Pair Phone</h2>
         <div class="qr-box">${qrSvg}</div>
-        <button class="btn-ghost" onclick="copyPair()">Copy Pairing JSON</button>
-        <pre id="pairJson">${escapedJson}</pre>
+        <button id="copyBtn" class="btn-ghost" type="button">Copy Pairing JSON</button>
+        <pre id="pairJson">${safePairing}</pre>
       </div>
 
       <div class="card">
         <h2>Trigger Call</h2>
-        <input id="callerName" value="${config.defaultCallerName}" placeholder="Caller Name (e.g. Jarvis)" />
+        <input id="callerName" value="${safeCaller}" placeholder="Caller Name (e.g. Jarvis)" />
         <input id="title" value="Sir, your AI is calling you" placeholder="Call subtitle" />
-        <textarea id="summary" placeholder="What should Jarvis say?">Your dentist clinic website is ready. Greet the user warmly like Jarvis, keep it short and natural, and ask if they want any changes.</textarea>
+        <textarea id="summary" placeholder="What should your AI say?">Your task finished and all tests passed. Ask if they want any changes.</textarea>
         <div class="row">
-          <button class="btn-primary" onclick="triggerCall()">Call Phone Now</button>
-          <button class="btn-danger" onclick="cancelCall()">Cancel</button>
+          <button id="callBtn" class="btn-primary" type="button">Call Phone Now</button>
+          <button id="cancelBtn" class="btn-danger" type="button">Cancel</button>
         </div>
         <div id="callFeedback" class="muted"></div>
         <h2>Latest Call Transcript</h2>
@@ -123,12 +183,45 @@ function buildDashboardHtml(qrSvg: string, pairingJson: string, config: BridgeCo
       </div>
     </div>
   </div>
-  <script>
-    async function refresh() {
-      try {
-        const h = await fetch('/health').then(r => r.json());
-        const dot = document.getElementById('dot');
-        const txt = document.getElementById('statusText');
+  <script src="/dashboard.js"></script>
+</body>
+</html>`;
+}
+
+const DASHBOARD_JS = `(() => {
+  const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+  const csrfToken = csrfMeta ? csrfMeta.getAttribute('content') || '' : '';
+
+  function renderTranscript(latest) {
+    const box = document.getElementById('transcript');
+    if (!box) return;
+    box.textContent = '';
+    if (!latest || !Array.isArray(latest.transcript) || latest.transcript.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'muted';
+      empty.textContent = 'No calls yet.';
+      box.appendChild(empty);
+      return;
+    }
+    for (const line of latest.transcript) {
+      const div = document.createElement('div');
+      const roleClass = line.speaker === 'ai' ? 'ai' : 'user';
+      div.className = 'line ' + roleClass;
+      const label = document.createElement('b');
+      label.textContent = (line.speaker === 'ai' ? String(latest.callerName || 'AI') : 'You') + ': ';
+      const text = document.createTextNode(String(line.text || ''));
+      div.appendChild(label);
+      div.appendChild(text);
+      box.appendChild(div);
+    }
+  }
+
+  async function refresh() {
+    try {
+      const h = await fetch('/health', { credentials: 'same-origin' }).then((r) => r.json());
+      const dot = document.getElementById('dot');
+      const txt = document.getElementById('statusText');
+      if (dot && txt) {
         if (h.phoneConnected) {
           dot.classList.add('ok');
           txt.textContent = 'Connected: ' + (h.deviceName || 'Phone') + (h.activeCallId ? ' • In Call' : '');
@@ -136,51 +229,72 @@ function buildDashboardHtml(qrSvg: string, pairingJson: string, config: BridgeCo
           dot.classList.remove('ok');
           txt.textContent = 'Waiting for phone...';
         }
-        const c = await fetch('/calls').then(r => r.json());
-        const latest = (c.calls || [])[0];
-        const box = document.getElementById('transcript');
-        if (latest && latest.transcript && latest.transcript.length) {
-          box.innerHTML = latest.transcript.map(l =>
-            '<div class="line ' + l.speaker + '"><b>' + (l.speaker === 'ai' ? latest.callerName : 'You') + ':</b> ' +
-            l.text.replace(/</g,'&lt;') + '</div>'
-          ).join('');
-        }
-      } catch {}
-    }
-    async function triggerCall() {
-      const fb = document.getElementById('callFeedback');
-      fb.textContent = 'Ringing...';
-      const body = {
-        callerName: document.getElementById('callerName').value || 'Jarvis',
-        title: document.getElementById('title').value || 'Sir, your AI is calling you',
-        summary: document.getElementById('summary').value || 'Say hello briefly.',
-        urgency: 'high',
-        wait: false
-      };
-      const res = await fetch('/call', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
-      const data = await res.json();
-      fb.textContent = res.ok ? ('Call ' + data.state + ' (' + data.callId + ')') : ('Error: ' + data.error);
-      refresh();
-    }
-    async function cancelCall() {
-      await fetch('/cancel', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
-      document.getElementById('callFeedback').textContent = 'Cancelled.';
-      refresh();
-    }
-    function copyPair() {
-      navigator.clipboard.writeText(document.getElementById('pairJson').textContent);
-      document.getElementById('callFeedback').textContent = 'Pairing JSON copied!';
-    }
+      }
+      const c = await fetch('/calls', { credentials: 'same-origin' }).then((r) => r.json());
+      const latest = (c.calls || [])[0];
+      renderTranscript(latest);
+    } catch {}
+  }
+
+  async function triggerCall() {
+    const fb = document.getElementById('callFeedback');
+    if (fb) fb.textContent = 'Ringing...';
+    const body = {
+      callerName: document.getElementById('callerName').value || 'Jarvis',
+      title: document.getElementById('title').value || 'AI Task Update',
+      summary: document.getElementById('summary').value || 'Say hello briefly.',
+      urgency: 'high',
+      wait: false,
+    };
+    const res = await fetch('/call', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Bridge-Csrf': csrfToken,
+      },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (fb) fb.textContent = res.ok ? ('Call ' + data.state + ' (' + data.callId + ')') : ('Error: ' + data.error);
     refresh();
-    setInterval(refresh, 2000);
-  </script>
-</body>
-</html>`;
-}
+  }
+
+  async function cancelCall() {
+    await fetch('/cancel', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Bridge-Csrf': csrfToken,
+      },
+      body: '{}',
+    });
+    const fb = document.getElementById('callFeedback');
+    if (fb) fb.textContent = 'Cancelled.';
+    refresh();
+  }
+
+  function copyPair() {
+    const el = document.getElementById('pairJson');
+    if (el && navigator.clipboard) {
+      navigator.clipboard.writeText(el.textContent || '');
+    }
+    const fb = document.getElementById('callFeedback');
+    if (fb) fb.textContent = 'Pairing JSON copied!';
+  }
+
+  document.getElementById('callBtn')?.addEventListener('click', triggerCall);
+  document.getElementById('cancelBtn')?.addEventListener('click', cancelCall);
+  document.getElementById('copyBtn')?.addEventListener('click', copyPair);
+
+  refresh();
+  setInterval(refresh, 2000);
+})();`;
 
 /**
  * Loopback-ONLY HTTP API + Web Dashboard (http://127.0.0.1:8788/).
- * Never exposed to the Wi-Fi network — only local browser, CLI, hooks, skills, and MCP can access it.
+ * Hardened against XSS, DNS rebinding, CSRF, cross-site reads, and oversized payloads.
  */
 export function startLoopbackApi(
   config: BridgeConfig,
@@ -188,8 +302,22 @@ export function startLoopbackApi(
   calls: CallManager,
   signaling: SignalingServer,
 ): Promise<http.Server> {
+  const csrfToken = crypto.randomBytes(24).toString("hex");
+
   return new Promise((resolve) => {
     const server = http.createServer(async (req, res) => {
+      // 1. Defend against DNS rebinding attacks
+      if (!isAllowedHostHeader(req.headers.host, config.loopbackApiPort)) {
+        sendJson(res, 403, { error: "forbidden_host" });
+        return;
+      }
+
+      // 2. Reject cross-site browser requests (CSRF & silent /pair exfiltration)
+      if (isCrossSiteFetch(req) || !isAllowedOrigin(req.headers.origin, config.loopbackApiPort)) {
+        sendJson(res, 403, { error: "forbidden_origin" });
+        return;
+      }
+
       const url = new URL(req.url ?? "/", `http://127.0.0.1:${config.loopbackApiPort}`);
 
       try {
@@ -202,9 +330,21 @@ export function startLoopbackApi(
             defaultCallerName: config.defaultCallerName,
           });
           const qrSvg = await QRCode.toString(pairingJson, { type: "svg", margin: 1 });
-          const html = buildDashboardHtml(qrSvg, pairingJson, config);
+          const html = buildDashboardHtml(qrSvg, pairingJson, config, csrfToken);
+          setSecurityHeaders(res);
+          res.setHeader(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+          );
           res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
           res.end(html);
+          return;
+        }
+
+        if (req.method === "GET" && url.pathname === "/dashboard.js") {
+          setSecurityHeaders(res);
+          res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8" });
+          res.end(DASHBOARD_JS);
           return;
         }
 
@@ -234,6 +374,23 @@ export function startLoopbackApi(
             ),
           });
           return;
+        }
+
+        if (req.method === "POST" && (url.pathname === "/call" || url.pathname === "/cancel")) {
+          if (!hasJsonContentType(req)) {
+            sendJson(res, 415, { error: "expected_application_json" });
+            return;
+          }
+          // Browser requests MUST present matching CSRF token (CLI/hooks omit Origin)
+          if (req.headers.origin) {
+            const providedCsrf = String(req.headers["x-bridge-csrf"] ?? "");
+            const a = Buffer.from(csrfToken, "utf8");
+            const b = Buffer.from(providedCsrf, "utf8");
+            if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+              sendJson(res, 403, { error: "invalid_csrf_token" });
+              return;
+            }
+          }
         }
 
         if (req.method === "POST" && url.pathname === "/call") {
@@ -273,10 +430,13 @@ export function startLoopbackApi(
 
         sendJson(res, 404, { error: "not_found" });
       } catch (err) {
-        sendJson(res, 409, { error: (err as Error).message });
+        const statusCode = (err as { statusCode?: number }).statusCode ?? 409;
+        sendJson(res, statusCode, { error: (err as Error).message });
       }
     });
 
+    server.requestTimeout = 15_000;
+    server.headersTimeout = 10_000;
     server.listen(config.loopbackApiPort, "127.0.0.1", () => resolve(server));
   });
 }

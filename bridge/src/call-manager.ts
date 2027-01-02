@@ -398,10 +398,28 @@ export class CallManager {
   }
 
   private persistCallRecord(rec: CallRecord): void {
+    // Evict oldest terminal call records from RAM to prevent unbounded growth
+    const MAX_IN_MEMORY_CALLS = 100;
+    if (this.calls.size > MAX_IN_MEMORY_CALLS) {
+      const oldest = Array.from(this.calls.values())
+        .filter((c) => TERMINAL_STATES.has(c.state) && c.callId !== this.activeCallId)
+        .sort((a, b) => a.createdAt - b.createdAt);
+      while (this.calls.size > MAX_IN_MEMORY_CALLS && oldest.length > 0) {
+        const drop = oldest.shift();
+        if (drop) this.calls.delete(drop.callId);
+      }
+    }
+
+    if ((process.env.SAVE_TRANSCRIPTS ?? "true").toLowerCase() === "false") {
+      return;
+    }
     try {
       const dir = path.join(DATA_DIR, "calls");
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, `${rec.callId}.json`), JSON.stringify(rec, null, 2), "utf8");
+      fs.writeFileSync(path.join(dir, `${rec.callId}.json`), JSON.stringify(rec, null, 2), {
+        encoding: "utf8",
+        mode: 0o600,
+      });
     } catch {
       // non-fatal
     }

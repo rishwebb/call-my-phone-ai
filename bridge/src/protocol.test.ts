@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { verifyToken } from "./auth.js";
+import { escapeHtml } from "./loopback-api.js";
 import { TriggerCallRequestSchema, WireEnvelopeSchema } from "./protocol.js";
 import { downsample48kTo16k, generateConnectChime48k, resampleTo48k } from "./webrtc/resample.js";
 
@@ -61,5 +62,13 @@ describe("bridge core helpers", () => {
     assert.equal(verifyToken("abcd1234", "abcd1234"), true);
     assert.equal(verifyToken("abcd1234", "abcd1235"), false);
     assert.equal(verifyToken("abcd1234", "short"), false);
+  });
+
+  it("escapes HTML special characters against stored XSS", () => {
+    assert.equal(
+      escapeHtml(`<script>alert("x" & 'y')</script>`),
+      "&lt;script&gt;alert(&quot;x&quot; &amp; &#39;y&#39;)&lt;/script&gt;",
+    );
+    assert.equal(escapeHtml("Jarvis"), "Jarvis");
   });
 });

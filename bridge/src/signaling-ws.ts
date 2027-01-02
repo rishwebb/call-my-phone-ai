@@ -23,10 +23,40 @@ export function startSignalingServer(
         ? https.createServer({ cert: auth.tlsCertPem, key: auth.tlsKeyPem })
         : http.createServer();
 
-    const wss = new WebSocketServer({ server, path: "/ws" });
+    const wss = new WebSocketServer({
+      server,
+      path: "/ws",
+      maxPayload: 64 * 1024, // 64 KB hard cap against memory exhaustion DoS
+    });
     let phoneSocket: WebSocket | null = null;
     let phoneDeviceName: string | null = null;
     let isAlive = false;
+
+    // Simple per-IP connection & auth-failure rate limiting
+    const MAX_AUTH_FAILURES_PER_MIN = 10;
+    const MAX_PENDING_PER_IP = 5;
+    const authFailures = new Map<string, { count: number; resetAt: number }>();
+    const pendingByIp = new Map<string, number>();
+
+    const isRateLimited = (ip: string): boolean => {
+      const entry = authFailures.get(ip);
+      if (!entry) return false;
+      if (Date.now() > entry.resetAt) {
+        authFailures.delete(ip);
+        return false;
+      }
+      return entry.count >= MAX_AUTH_FAILURES_PER_MIN;
+    };
+
+    const recordAuthFailure = (ip: string): void => {
+      const now = Date.now();
+      const entry = authFailures.get(ip);
+      if (!entry || now > entry.resetAt) {
+        authFailures.set(ip, { count: 1, resetAt: now + 60_000 });
+      } else {
+        entry.count += 1;
+      }
+    };
 
     const sendToPhone = (msg: WireEnvelope<Record<string, unknown>>): boolean => {
       if (!phoneSocket || phoneSocket.readyState !== WebSocket.OPEN) return false;
@@ -51,8 +81,28 @@ export function startSignalingServer(
       let authed = false;
       const remoteIp = req.socket.remoteAddress ?? "unknown";
 
+      if (isRateLimited(remoteIp)) {
+        console.warn(`[ws] Rate-limited connection from ${remoteIp}`);
+        ws.close(4008, "rate_limited");
+        return;
+      }
+
+      const pendingCount = (pendingByIp.get(remoteIp) ?? 0) + 1;
+      if (pendingCount > MAX_PENDING_PER_IP) {
+        ws.close(4008, "too_many_pending_connections");
+        return;
+      }
+      pendingByIp.set(remoteIp, pendingCount);
+
+      const decrementPending = () => {
+        const cur = pendingByIp.get(remoteIp) ?? 0;
+        if (cur <= 1) pendingByIp.delete(remoteIp);
+        else pendingByIp.set(remoteIp, cur - 1);
+      };
+
       const authTimer = setTimeout(() => {
         if (!authed) {
+          recordAuthFailure(remoteIp);
           ws.close(4001, "auth_timeout");
         }
       }, 6000);
@@ -78,12 +128,14 @@ export function startSignalingServer(
           }
           const hello = AuthHelloSchema.safeParse(parsed.payload);
           if (!hello.success || !verifyToken(auth.token, hello.data.token)) {
+            recordAuthFailure(remoteIp);
             console.warn(`[ws] Rejected unauthenticated connection from ${remoteIp}`);
             ws.close(4001, "invalid_token");
             return;
           }
 
           clearTimeout(authTimer);
+          decrementPending();
           authed = true;
 
           // Replace stale previous phone connection cleanly
@@ -119,6 +171,7 @@ export function startSignalingServer(
 
       ws.on("close", () => {
         clearTimeout(authTimer);
+        if (!authed) decrementPending();
         if (ws === phoneSocket) {
           console.log(`[ws] Phone disconnected: ${phoneDeviceName ?? remoteIp}`);
           phoneSocket = null;

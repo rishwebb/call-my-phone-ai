@@ -33,7 +33,7 @@ export function loadOrCreateAuth(useTls: boolean, hostIp: string): AuthState {
     }
     const generated = generateTls(hostIp);
     const updated: AuthState = { ...existing, ...generated };
-    fs.writeFileSync(AUTH_FILE, JSON.stringify(updated, null, 2), "utf8");
+    fs.writeFileSync(AUTH_FILE, JSON.stringify(updated, null, 2), { encoding: "utf8", mode: 0o600 });
     return updated;
   }
 
@@ -43,7 +43,7 @@ export function loadOrCreateAuth(useTls: boolean, hostIp: string): AuthState {
     ...(useTls ? generateTls(hostIp) : {}),
   };
 
-  fs.writeFileSync(AUTH_FILE, JSON.stringify(state, null, 2), "utf8");
+  fs.writeFileSync(AUTH_FILE, JSON.stringify(state, null, 2), { encoding: "utf8", mode: 0o600 });
   return state;
 }
 

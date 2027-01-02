@@ -130,35 +130,51 @@ private val AccentCyan = Color(0xFF67E8F9)
 private val TextSoft = Color.White.copy(alpha = 0.72f)
 private val TextDim = Color.White.copy(alpha = 0.50f)
 
+private data class PendingPairDeepLink(
+  val url: String,
+  val token: String,
+  val certPin: String?,
+  val callerName: String?,
+)
+
 class MainActivity : ComponentActivity() {
+  private val pendingDeepLinkState = mutableStateOf<PendingPairDeepLink?>(null)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
 
     val app = application as AiCallerApp
-    handlePairDeepLink(intent, app)
+    handlePairDeepLink(intent)
 
     setContent {
-      MainScaffold(app)
+      MainScaffold(
+        app = app,
+        pendingDeepLink = pendingDeepLinkState.value,
+        onClearPendingDeepLink = { pendingDeepLinkState.value = null },
+      )
     }
   }
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
-    handlePairDeepLink(intent, application as AiCallerApp)
+    handlePairDeepLink(intent)
   }
 
-  private fun handlePairDeepLink(intent: Intent?, app: AiCallerApp) {
+  private fun handlePairDeepLink(intent: Intent?) {
     val data = intent?.data ?: return
     if (data.scheme != "aicaller" || data.host != "pair") return
-    val url = data.getQueryParameter("url") ?: return
-    val token = data.getQueryParameter("token") ?: return
-    val pin = data.getQueryParameter("certPin")
-    val caller = data.getQueryParameter("callerName")
-    kotlinx.coroutines.MainScope().launch {
-      app.settingsStore.savePairing(url, token, pin, caller)
-      ListenerService.start(this@MainActivity)
-    }
+    val url = data.getQueryParameter("url")?.trim() ?: return
+    val token = data.getQueryParameter("token")?.trim() ?: return
+    if (url.isEmpty() || token.isEmpty()) return
+    val pin = data.getQueryParameter("certPin")?.trim()?.takeIf { it.isNotEmpty() }
+    val caller = data.getQueryParameter("callerName")?.trim()?.takeIf { it.isNotEmpty() }
+    pendingDeepLinkState.value = PendingPairDeepLink(
+      url = url,
+      token = token,
+      certPin = pin,
+      callerName = caller,
+    )
   }
 }
 
@@ -187,8 +203,13 @@ private fun getMissingPermissions(ctx: Context): List<String> {
 }
 
 @Composable
-private fun MainScaffold(app: AiCallerApp) {
+private fun MainScaffold(
+  app: AiCallerApp,
+  pendingDeepLink: PendingPairDeepLink?,
+  onClearPendingDeepLink: () -> Unit,
+) {
   val ctx = LocalContext.current
+  val scope = rememberCoroutineScope()
   val lifecycleOwner = LocalLifecycleOwner.current
   var selectedTab by remember { mutableIntStateOf(0) }
   var showSplash by remember { mutableStateOf(true) }
@@ -396,6 +417,124 @@ private fun MainScaffold(app: AiCallerApp) {
               modifier = Modifier.weight(1.3f).height(48.dp),
             ) {
               Text("Open Setup", fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+      }
+    }
+
+    // Explicit confirmation modal for aicaller://pair deep links (prevents silent hijack)
+    AnimatedVisibility(
+      visible = !showSplash && pendingDeepLink != null,
+      enter = fadeIn(),
+      exit = fadeOut(),
+      modifier = Modifier.fillMaxSize(),
+    ) {
+      val link = pendingDeepLink
+      if (link != null) {
+        val isTls = link.url.startsWith("wss://", ignoreCase = true)
+        val hasPin = !link.certPin.isNullOrBlank()
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.68f))
+            .padding(horizontal = 22.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(30.dp))
+              .background(Brush.verticalGradient(listOf(Color(0xFA241650), Color(0xFC140C2E))))
+              .border(
+                1.dp,
+                Brush.linearGradient(listOf(GlassRimTop, GlassRimMid, GlassRimBottom)),
+                RoundedCornerShape(30.dp),
+              )
+              .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Box(
+                modifier = Modifier
+                  .size(42.dp)
+                  .clip(CircleShape)
+                  .background((if (isTls) AccentCyan else Color(0xFFFF453A)).copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  if (isTls) Icons.Rounded.QrCodeScanner else Icons.Rounded.Warning,
+                  contentDescription = null,
+                  tint = if (isTls) AccentCyan else Color(0xFFFF6961),
+                  modifier = Modifier.size(22.dp),
+                )
+              }
+              Spacer(Modifier.width(12.dp))
+              Column {
+                Text(
+                  if (isTls) "Confirm Pairing Link" else "Insecure Link Blocked",
+                  color = Color.White,
+                  fontSize = 19.sp,
+                  fontWeight = FontWeight.Bold,
+                )
+                Text(
+                  if (isTls) "Review before replacing your paired bridge" else "Only encrypted wss:// bridges are allowed",
+                  color = TextSoft,
+                  fontSize = 12.sp,
+                )
+              }
+            }
+
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color.Black.copy(alpha = 0.24f))
+                .padding(14.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Text("Bridge URL", color = TextDim, fontSize = 11.sp)
+              Text(link.url, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+              if (!link.callerName.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text("Caller Name", color = TextDim, fontSize = 11.sp)
+                Text(link.callerName, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+              }
+              Spacer(Modifier.height(2.dp))
+              Text("TLS Certificate Pin", color = TextDim, fontSize = 11.sp)
+              Text(
+                text = if (hasPin) "Pinned (SHA-256: ${link.certPin!!.take(12)}...)" else "Warning: Unpinned (no SHA-256 pin)",
+                color = if (hasPin) AccentGreen else Color(0xFFFBBF24),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+              OutlinedButton(
+                onClick = onClearPendingDeepLink,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f).height(48.dp),
+              ) {
+                Text(if (isTls) "Cancel" else "Dismiss", color = Color.White, fontWeight = FontWeight.SemiBold)
+              }
+              if (isTls) {
+                Button(
+                  onClick = {
+                    val toSave = link
+                    onClearPendingDeepLink()
+                    scope.launch {
+                      app.settingsStore.savePairing(toSave.url, toSave.token, toSave.certPin, toSave.callerName)
+                      ListenerService.start(ctx)
+                    }
+                  },
+                  colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF2B1958)),
+                  shape = RoundedCornerShape(14.dp),
+                  modifier = Modifier.weight(1.3f).height(48.dp),
+                ) {
+                  Text("Pair & Connect", fontWeight = FontWeight.Bold)
+                }
+              }
             }
           }
         }
